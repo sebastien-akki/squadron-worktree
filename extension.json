@@ -1,0 +1,112 @@
+{
+  "id": "worktree",
+  "version": "0.1.0",
+  "api": 1,
+  "squadron": ">=0.56.0",
+  "name": {
+    "en": "Worktree",
+    "fr": "Worktree"
+  },
+  "description": {
+    "en": "Makes an agent's worktree ready to run: the local files git ignores (.env.local, auth.json, keys) copied from the project, vendor and node_modules copied as hard links in an instant, and the agent's commands run in the project's Lando app, on the worktree's code, with the real database.",
+    "fr": "Rend le worktree d’un agent prêt à tourner : les fichiers locaux ignorés par git (.env.local, auth.json, clés) copiés depuis le projet, vendor et node_modules recopiés en liens physiques en un instant, et les commandes de l’agent lancées dans l’app Lando du projet, sur le code du worktree, avec la vraie base."
+  },
+  "logo": "logo.svg",
+  "wasm": "target/wasm32-wasip2/release/worktree.wasm",
+  "permissions": {
+    "exec": [
+      "git",
+      "cp",
+      "lando"
+    ]
+  },
+  "contributes": {
+    "items": [
+      {
+        "slot": "agent.tools",
+        "id": "prepare",
+        "label": {
+          "en": "Prepare worktree",
+          "fr": "Préparer le worktree"
+        },
+        "hint": {
+          "en": "Copy the ignored local files and the dependencies from the project",
+          "fr": "Copier les fichiers locaux ignorés et les dépendances depuis le projet"
+        },
+        "icon": "branch",
+        "words": [
+          "worktree",
+          "vendor",
+          "env",
+          "lando",
+          "préparer",
+          "prepare"
+        ],
+        "action": {
+          "run": "prepare"
+        }
+      }
+    ],
+    "tools": [
+      {
+        "name": "prepare",
+        "description": "Prepares this worktree: copies the local files git ignores (.env.local, auth.json…) from the project's folder, and vendor and node_modules as hard links when they are missing. Says when composer.lock or package-lock.json differ from the project's."
+      },
+      {
+        "name": "lando",
+        "description": "Runs a shell command for this worktree inside the project's running Lando app (its appserver container by default), from the worktree's folder there, with the project's database and services: bin/console, phpunit, composer, drush… Prefer it to `lando` in Bash, which would run on the project's own code instead of the worktree's.",
+        "input": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "The command, run with sh -c in the worktree's folder inside the container, such as `php bin/console cache:clear` or `vendor/bin/phpunit tests/Unit`."
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    ],
+    "settings": {
+      "options": [
+        {
+          "id": "auto",
+          "label": {
+            "en": "Prepare each new worktree by itself",
+            "fr": "Préparer chaque nouveau worktree tout seul"
+          },
+          "hint": {
+            "en": "As soon as its agent first stops or asks something.",
+            "fr": "Dès que son agent s’arrête ou demande quelque chose pour la première fois."
+          },
+          "kind": "toggle",
+          "default": true
+        },
+        {
+          "id": "files",
+          "label": {
+            "en": "Ignored files to copy",
+            "fr": "Fichiers ignorés à copier"
+          },
+          "hint": {
+            "en": "Paths or patterns from the project's root, separated by commas.",
+            "fr": "Chemins ou motifs depuis la racine du projet, séparés par des virgules."
+          },
+          "kind": "text",
+          "default": ".env.local, .env.*.local, auth.json, config/jwt/*.pem"
+        },
+        {
+          "id": "service",
+          "label": {
+            "en": "Lando service for commands",
+            "fr": "Service Lando des commandes"
+          },
+          "kind": "text",
+          "default": "appserver"
+        }
+      ]
+    }
+  }
+}
