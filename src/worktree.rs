@@ -42,6 +42,35 @@ pub fn lines(text: &str) -> Vec<String> {
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
 }
 
+#[derive(Debug, PartialEq, Default)]
+pub struct Tree {
+    pub path: String,
+    pub branch: Option<String>,
+}
+
+// `git worktree list --porcelain`: one block per worktree, the project's own first.
+pub fn trees(porcelain: &str) -> Vec<Tree> {
+    porcelain
+        .split("\n\n")
+        .filter_map(|block| {
+            let mut t = Tree::default();
+            for l in block.lines() {
+                if let Some(p) = l.strip_prefix("worktree ") {
+                    t.path = p.trim_end_matches('/').into();
+                } else if let Some(b) = l.strip_prefix("branch refs/heads/") {
+                    t.branch = Some(b.into());
+                }
+            }
+            (!t.path.is_empty()).then_some(t)
+        })
+        .collect()
+}
+
+// A remote branch other than the branch's own that holds its last commit: where it was merged.
+pub fn merged_into(containing: &str, branch: &str) -> Option<String> {
+    lines(containing).into_iter().filter_map(|r| r.strip_prefix("refs/remotes/").map(String::from)).find(|r| !r.ends_with("/HEAD") && r.split_once('/').map(|(_, b)| b) != Some(branch))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,5 +94,21 @@ mod tests {
         assert_eq!(strip_ansi("\u{1b}[33mredis legacy\u{1b}[39m\nok"), "redis legacy\nok");
         assert_eq!(last_chars("abcdef", 3), "[…]def");
         assert_eq!(lines(" a \n\n b\n"), ["a", "b"]);
+    }
+
+    #[test]
+    fn worktree_list() {
+        let out = "worktree /p\nHEAD 1\nbranch refs/heads/main\n\nworktree /p/.claude/worktrees/a\nHEAD 2\nbranch refs/heads/claude/a\n\nworktree /p/.claude/worktrees/b\nHEAD 3\ndetached\n";
+        let t = trees(out);
+        assert_eq!(t.len(), 3);
+        assert_eq!((t[1].path.as_str(), t[1].branch.as_deref()), ("/p/.claude/worktrees/a", Some("claude/a")));
+        assert_eq!(t[2].branch, None);
+    }
+
+    #[test]
+    fn merged_somewhere_else() {
+        let refs = "refs/remotes/origin/HEAD\nrefs/remotes/origin/claude/a\nrefs/remotes/origin/develop\n";
+        assert_eq!(merged_into(refs, "claude/a").as_deref(), Some("origin/develop"));
+        assert_eq!(merged_into("refs/remotes/origin/HEAD\nrefs/remotes/origin/claude/a\n", "claude/a"), None);
     }
 }

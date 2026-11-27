@@ -1,7 +1,8 @@
 mod worktree;
 
-use serde_json::Value;
-use squadron_extension_api::{Agent, Extension, host, squadron_extension};
+use serde_json::{Value, json};
+use squadron_extension_api::{Agent, AgentState, Extension, host, squadron_extension};
+use worktree::Tree;
 
 struct Worktree;
 
@@ -124,19 +125,175 @@ fn lando(agent: &Agent, command: &str) -> Result<String, String> {
     Ok(format!("Exit code {}, in {path} of the {service} container of the project's Lando app.\n\n{}", out.code, worktree::last_chars(text.trim(), 30_000)))
 }
 
-impl Extension for Worktree {
-    fn on_event(name: String, agent: Option<Agent>, _data: String) {
-        if !matches!(name.as_str(), "agent.waiting" | "agent.done") || option("auto") == false {
-            return;
+fn auto_prepare(agent: &Agent) {
+    let Ok((main, wt)) = folders(agent) else { return };
+    if main != wt && host::state_get(&format!("done:{wt}")).is_none() {
+        if let Ok(r) = prepare(agent) {
+            if !r.notes.is_empty() {
+                host::notify(&t!("Worktree de {}", "Worktree of {}", agent.name), &summary(&r));
+            }
         }
-        let Some(agent) = agent else { return };
-        let Ok((main, wt)) = folders(&agent) else { return };
-        if main != wt && host::state_get(&format!("done:{wt}")).is_none() {
-            if let Ok(r) = prepare(&agent) {
-                if !r.notes.is_empty() {
-                    host::notify(&t!("Worktree de {}", "Worktree of {}", agent.name), &summary(&r));
+    }
+}
+
+fn agent_id(data: &str) -> String {
+    serde_json::from_str::<Value>(data).unwrap_or_default()["id"].as_str().unwrap_or_default().to_string()
+}
+
+// Squadron reports an agent as it starts: its worktree is ready before its first turn ends.
+fn early(data: &str) {
+    let id = agent_id(data);
+    let key = format!("seen:{id}");
+    if id.is_empty() || host::state_get(&key).is_some() {
+        return;
+    }
+    let Some(agent) = host::agents().ok().and_then(|all| all.into_iter().find(|a| a.agent.id == id)).map(|a| a.agent) else { return };
+    let Ok((main, wt)) = folders(&agent) else { return };
+    if main != wt && git(&wt, &["rev-parse", "--show-toplevel"]).trim() != wt {
+        return;
+    }
+    host::state_set(&key, Some("1"));
+    auto_prepare(&agent);
+}
+
+fn count(dir: &str, args: &[&str]) -> usize {
+    git(dir, args).trim().parse().unwrap_or(0)
+}
+
+fn worktrees(main: &str) -> Vec<Tree> {
+    worktree::trees(&git(main, &["worktree", "list", "--porcelain"])).into_iter().filter(|t| t.path != main).collect()
+}
+
+// Merged: the branch was pushed and its last commit sits in another remote branch, or its remote branch is gone (a squash merge).
+fn info(main: &str, t: &Tree, open: &[AgentState]) -> Value {
+    let path = t.path.as_str();
+    let dirty = worktree::lines(&git(path, &["status", "--porcelain"])).len();
+    let (mut state, mut into, mut lost) = ("open", String::new(), false);
+    match &t.branch {
+        None => {
+            state = "detached";
+            lost = count(path, &["rev-list", "--count", "HEAD", "--not", "--branches", "--remotes"]) > 0;
+        }
+        Some(b) => {
+            let up = git(main, &["for-each-ref", "--format=%(upstream)|%(upstream:track)", &format!("refs/heads/{b}")]);
+            let (upstream, track) = up.trim().split_once('|').unwrap_or(("", ""));
+            if track.contains("gone") {
+                state = "gone";
+            } else if !upstream.is_empty() {
+                let head = git(path, &["rev-parse", "HEAD"]);
+                if let Some(r) = worktree::merged_into(&git(main, &["for-each-ref", "--contains", head.trim(), "--format=%(refname)", "refs/remotes"]), b) {
+                    (state, into) = ("merged", r);
                 }
             }
+        }
+    }
+    let unpushed = if state == "gone" { 0 } else { count(path, &["rev-list", "--count", "HEAD", "--not", "--remotes"]) };
+    let agent = open.iter().find(|a| a.agent.dir.trim_end_matches('/') == path);
+    json!({
+        "path": path,
+        "name": path.rsplit('/').next(),
+        "branch": t.branch,
+        "state": state,
+        "into": into,
+        "dirty": dirty,
+        "unpushed": unpushed,
+        "lost": lost,
+        "agent": agent.map(|a| json!({ "id": a.agent.id, "name": a.agent.name, "archivable": a.archivable })),
+        "removable": dirty == 0 && agent.is_none() && !lost,
+        "merged": state == "merged" || state == "gone",
+    })
+}
+
+fn listing(agent: &Agent, fetch: bool) -> Value {
+    let main = agent.project.trim_end_matches('/').to_string();
+    let mut warning = String::new();
+    if fetch {
+        let _ = run("git", &["worktree", "prune"], Some(&main));
+        match run("git", &["-c", "core.sshCommand=ssh -o BatchMode=yes", "fetch", "--prune", "--quiet"], Some(&main)) {
+            Ok(o) if o.code == 0 => {}
+            Ok(o) => warning = o.stderr.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().to_string(),
+            Err(e) => warning = e,
+        }
+    }
+    let open = host::agents().unwrap_or_default();
+    let trees: Vec<Value> = worktrees(&main).iter().map(|t| info(&main, t, &open)).collect();
+    json!({ "type": "list", "trees": trees, "warning": warning })
+}
+
+// Checked again here: only a clean worktree with no open agent and no commit outside a branch goes.
+fn remove(agent: &Agent, path: &str) -> Result<String, String> {
+    let main = agent.project.trim_end_matches('/').to_string();
+    let t = worktrees(&main).into_iter().find(|t| t.path == path).ok_or_else(|| t!("Ce worktree n’existe plus.", "This worktree no longer exists."))?;
+    let i = info(&main, &t, &host::agents().unwrap_or_default());
+    let name = i["name"].as_str().unwrap_or(path).to_string();
+    if i["removable"] != true {
+        return Err(t!("{} reste en place : il a des changements, des commits hors branche ou un agent ouvert.", "{} stays: it has changes, commits outside a branch or an open agent.", name));
+    }
+    let out = run("git", &["worktree", "remove", path], Some(&main))?;
+    if out.code != 0 {
+        return Err(format!("{name} : {}", out.stderr.trim()));
+    }
+    host::state_set(&format!("done:{path}"), None);
+    let mut note = t!("{} supprimé.", "{} removed.", name);
+    if let (Some(b), true) = (&t.branch, i["merged"] == true) {
+        note.push(' ');
+        note.push_str(&match run("git", &["branch", "-d", b], Some(&main)) {
+            Ok(o) if o.code == 0 => t!("Branche locale {} supprimée.", "Local branch {} deleted.", b),
+            _ => t!("Branche locale {} gardée : git ne la voit pas mergée ici.", "Local branch {} kept: git does not see it merged here.", b),
+        });
+    }
+    Ok(note)
+}
+
+fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
+    Ok(match kind {
+        "ready" => {
+            if let Some(lang) = m["lang"].as_str() {
+                host::state_set("lang", Some(if lang.starts_with("fr") { "fr" } else { "en" }));
+            }
+            listing(agent, true)
+        }
+        "refresh" => listing(agent, true),
+        "remove" => {
+            let notes: Vec<String> = m["paths"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| remove(agent, p).unwrap_or_else(|e| e)).collect();
+            let mut out = listing(agent, false);
+            out["notes"] = json!(notes);
+            out
+        }
+        "archive" => {
+            let main = agent.project.trim_end_matches('/').to_string();
+            let id = m["agent"].as_str().unwrap_or_default();
+            let ours = host::agents().unwrap_or_default().into_iter().any(|a| a.agent.id == id && worktrees(&main).iter().any(|t| t.path == a.agent.dir.trim_end_matches('/')));
+            if !ours {
+                return Err(t!("Cet agent ne travaille pas dans un worktree de ce projet.", "This agent does not work in a worktree of this project."));
+            }
+            host::archive_agent(id)?;
+            listing(agent, false)
+        }
+        _ => return Err(format!("Unknown request {kind}.")),
+    })
+}
+
+impl Extension for Worktree {
+    fn on_event(name: String, agent: Option<Agent>, data: String) {
+        match name.as_str() {
+            "agent.started" | "agent.status" if option("auto") != false => early(&data),
+            "agent.archived" => host::state_set(&format!("seen:{}", agent_id(&data)), None),
+            "agent.waiting" | "agent.done" if option("auto") != false => {
+                if let Some(agent) = agent {
+                    auto_prepare(&agent);
+                }
+            }
+            "panel.message" => {
+                let data: Value = serde_json::from_str(&data).unwrap_or_default();
+                let m = &data["message"];
+                let Some(agent) = agent else { return };
+                let kind = m["type"].as_str().unwrap_or_default();
+                let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "message": e }));
+                reply["to"] = m["to"].clone();
+                host::panel_post("main", &reply.to_string());
+            }
+            _ => {}
         }
     }
 

@@ -1,15 +1,15 @@
 {
   "id": "worktree",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "api": 1,
-  "squadron": ">=0.56.0",
+  "squadron": ">=0.59.0",
   "name": {
-    "en": "Worktree",
-    "fr": "Worktree"
+    "en": "Worktrees",
+    "fr": "Worktrees"
   },
   "description": {
-    "en": "Makes an agent's worktree ready to run: the local files git ignores (.env.local, auth.json, keys) copied from the project, vendor and node_modules copied as hard links in an instant, and the agent's commands run in the project's Lando app, on the worktree's code, with the real database.",
-    "fr": "Rend le worktree d’un agent prêt à tourner : les fichiers locaux ignorés par git (.env.local, auth.json, clés) copiés depuis le projet, vendor et node_modules recopiés en liens physiques en un instant, et les commandes de l’agent lancées dans l’app Lando du projet, sur le code du worktree, avec la vraie base."
+    "en": "Agents' worktrees, from start to cleanup. Ready as soon as the agent starts: ignored local files (.env.local, auth.json, keys) copied, vendor and node_modules as hard links. Commands run in the project's Lando app on the worktree's code. Merged worktrees listed to remove in two clicks.",
+    "fr": "Les worktrees des agents, du départ au nettoyage. Prêts dès que l’agent démarre : fichiers locaux ignorés (.env.local, auth.json, clés) copiés, vendor et node_modules en liens physiques. Les commandes tournent dans l’app Lando du projet sur le code du worktree. Les worktrees mergés sont listés pour les supprimer en deux clics."
   },
   "logo": "logo.svg",
   "wasm": "target/wasm32-wasip2/release/worktree.wasm",
@@ -18,6 +18,11 @@
       "git",
       "cp",
       "lando"
+    ],
+    "agents": [
+      "read",
+      "activity",
+      "archive"
     ]
   },
   "contributes": {
@@ -45,6 +50,41 @@
         "action": {
           "run": "prepare"
         }
+      },
+      {
+        "slot": "agent.tools",
+        "id": "worktrees",
+        "label": {
+          "en": "Project worktrees",
+          "fr": "Worktrees du projet"
+        },
+        "hint": {
+          "en": "The worktrees of this project, their branches, and those to clean up",
+          "fr": "Les worktrees de ce projet, leurs branches, et ceux à nettoyer"
+        },
+        "icon": "branch",
+        "words": [
+          "worktree",
+          "worktrees",
+          "nettoyer",
+          "clean",
+          "merge",
+          "mergé",
+          "branches"
+        ],
+        "action": {
+          "panel.open": "main"
+        }
+      }
+    ],
+    "panels": [
+      {
+        "id": "main",
+        "title": {
+          "en": "Worktrees",
+          "fr": "Worktrees"
+        },
+        "page": "panel/index.html"
       }
     ],
     "tools": [
@@ -78,8 +118,8 @@
             "fr": "Préparer chaque nouveau worktree tout seul"
           },
           "hint": {
-            "en": "As soon as its agent first stops or asks something.",
-            "fr": "Dès que son agent s’arrête ou demande quelque chose pour la première fois."
+            "en": "As soon as its agent starts, or at the latest when it first stops.",
+            "fr": "Dès que son agent démarre, ou au plus tard quand il s’arrête pour la première fois."
           },
           "kind": "toggle",
           "default": true
