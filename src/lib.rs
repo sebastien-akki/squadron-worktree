@@ -7,12 +7,12 @@ use worktree::Tree;
 struct Worktree;
 
 fn en() -> bool {
-    host::state_get("lang").as_deref() == Some("en")
+    host::lang() != "fr"
 }
 
 macro_rules! t {
-    ($fr:literal, $en:literal $(, $a:expr)*) => {
-        if en() { format!($en $(, $a)*) } else { format!($fr $(, $a)*) }
+    ($en:expr, $fr:literal, $e:literal $(, $a:expr)*) => {
+        if $en { format!($e $(, $a)*) } else { format!($fr $(, $a)*) }
     };
 }
 
@@ -44,19 +44,18 @@ fn ignored(dir: &str, extra: &[&str], paths: &[String]) -> Vec<String> {
     worktree::lines(&git(dir, &args))
 }
 
-fn folders(agent: &Agent) -> Result<(String, String), String> {
+fn folders(agent: &Agent, en: bool) -> Result<(String, String), String> {
     let (main, wt) = (agent.project.trim_end_matches('/').to_string(), agent.dir.trim_end_matches('/').to_string());
     if wt.is_empty() || main.is_empty() {
-        return Err(t!("Cet agent n’a pas de dossier.", "This agent has no folder."));
+        return Err(t!(en, "Cet agent n’a pas de dossier.", "This agent has no folder."));
     }
     Ok((main, wt))
 }
 
-// Files git ignores (local config, keys), then dependencies as hard links: instant, and no extra disk.
-fn prepare(agent: &Agent) -> Result<Report, String> {
-    let (main, wt) = folders(agent)?;
+fn prepare(agent: &Agent, en: bool) -> Result<Report, String> {
+    let (main, wt) = folders(agent, en)?;
     if main == wt {
-        return Err(t!("Cet agent travaille dans le dossier du projet, pas dans un worktree : rien à préparer.", "This agent works in the project's folder, not in a worktree: nothing to prepare."));
+        return Err(t!(en, "Cet agent travaille dans le dossier du projet, pas dans un worktree\u{a0}: rien à préparer.", "This agent works in the project's folder, not in a worktree: nothing to prepare."));
     }
     let mut r = Report::default();
     let wanted = worktree::patterns(option("files").as_str().unwrap_or(".env.local, .env.*.local, auth.json, config/jwt/*.pem"));
@@ -65,8 +64,8 @@ fn prepare(agent: &Agent) -> Result<Report, String> {
         for f in ignored(&main, &[], &wanted).into_iter().filter(|f| !there.contains(f)) {
             match run("cp", &["-p", &format!("{main}/{f}"), &format!("{wt}/{f}")], None) {
                 Ok(o) if o.code == 0 => r.copied.push(f),
-                Ok(o) => r.notes.push(t!("{} non copié : {}", "{} not copied: {}", f, o.stderr.trim())),
-                Err(e) => r.notes.push(t!("{} non copié : {}", "{} not copied: {}", f, e)),
+                Ok(o) => r.notes.push(t!(en, "{} non copié\u{a0}: {}", "{} not copied: {}", f, o.stderr.trim())),
+                Err(e) => r.notes.push(t!(en, "{} non copié\u{a0}: {}", "{} not copied: {}", f, e)),
             }
         }
     }
@@ -84,36 +83,36 @@ fn prepare(agent: &Agent) -> Result<Report, String> {
         if done {
             r.linked.push(d.to_string());
         } else {
-            r.notes.push(t!("{} non recopié (autre disque ?) : installez les dépendances dans le worktree.", "{} not copied (another disk?): install the dependencies in the worktree.", d));
+            r.notes.push(t!(en, "{} non recopié (autre disque\u{202f}?)\u{a0}: installez les dépendances dans le worktree.", "{} not copied (another disk?): install the dependencies in the worktree.", d));
         }
     }
     for (lock, command) in [("composer.lock", "composer install"), ("package-lock.json", "npm install"), ("yarn.lock", "yarn install")] {
         let (a, b) = (git(&main, &["hash-object", lock]), git(&wt, &["hash-object", lock]));
         if !a.is_empty() && !b.is_empty() && a != b {
-            r.notes.push(t!("{} diffère de celui du projet : lancez {} dans le worktree.", "{} differs from the project's: run {} in the worktree.", lock, command));
+            r.notes.push(t!(en, "{} diffère de celui du projet\u{a0}: lancez {} dans le worktree.", "{} differs from the project's: run {} in the worktree.", lock, command));
         }
     }
     host::state_set(&format!("done:{wt}"), Some("1"));
     Ok(r)
 }
 
-fn summary(r: &Report) -> String {
+fn summary(r: &Report, en: bool) -> String {
     let mut parts = Vec::new();
     if !r.copied.is_empty() {
-        parts.push(t!("Copié : {}.", "Copied: {}.", r.copied.join(", ")));
+        parts.push(t!(en, "Copié\u{a0}: {}.", "Copied: {}.", r.copied.join(", ")));
     }
     if !r.linked.is_empty() {
-        parts.push(t!("Recopié en liens physiques : {}.", "Copied as hard links: {}.", r.linked.join(", ")));
+        parts.push(t!(en, "Recopié en liens physiques\u{a0}: {}.", "Copied as hard links: {}.", r.linked.join(", ")));
     }
     parts.extend(r.notes.iter().cloned());
     if parts.is_empty() {
-        parts.push(t!("Déjà prêt : rien à copier.", "Already ready: nothing to copy."));
+        parts.push(t!(en, "Déjà prêt\u{a0}: rien à copier.", "Already ready: nothing to copy."));
     }
     parts.join(" ")
 }
 
 fn lando(agent: &Agent, command: &str) -> Result<String, String> {
-    let (main, wt) = folders(agent)?;
+    let (main, wt) = folders(agent, true)?;
     if git(&main, &["ls-files", "--", ".lando.yml"]).trim().is_empty() {
         return Err("This project has no .lando.yml.".into());
     }
@@ -126,11 +125,12 @@ fn lando(agent: &Agent, command: &str) -> Result<String, String> {
 }
 
 fn auto_prepare(agent: &Agent) {
-    let Ok((main, wt)) = folders(agent) else { return };
+    let en = en();
+    let Ok((main, wt)) = folders(agent, en) else { return };
     if main != wt && host::state_get(&format!("done:{wt}")).is_none() {
-        if let Ok(r) = prepare(agent) {
+        if let Ok(r) = prepare(agent, en) {
             if !r.notes.is_empty() {
-                host::notify(&t!("Worktree de {}", "Worktree of {}", agent.name), &summary(&r));
+                host::notify(&t!(en, "Worktree de {}", "Worktree of {}", agent.name), &summary(&r, en));
             }
         }
     }
@@ -140,7 +140,6 @@ fn agent_id(data: &str) -> String {
     serde_json::from_str::<Value>(data).unwrap_or_default()["id"].as_str().unwrap_or_default().to_string()
 }
 
-// Squadron reports an agent as it starts: its worktree is ready before its first turn ends.
 fn early(data: &str) {
     let id = agent_id(data);
     let key = format!("seen:{id}");
@@ -148,7 +147,7 @@ fn early(data: &str) {
         return;
     }
     let Some(agent) = host::agents().ok().and_then(|all| all.into_iter().find(|a| a.agent.id == id)).map(|a| a.agent) else { return };
-    let Ok((main, wt)) = folders(&agent) else { return };
+    let Ok((main, wt)) = folders(&agent, true) else { return };
     if main != wt && git(&wt, &["rev-parse", "--show-toplevel"]).trim() != wt {
         return;
     }
@@ -164,7 +163,7 @@ fn worktrees(main: &str) -> Vec<Tree> {
     worktree::trees(&git(main, &["worktree", "list", "--porcelain"])).into_iter().filter(|t| t.path != main).collect()
 }
 
-// Merged: the branch was pushed and its last commit sits in another remote branch, or its remote branch is gone (a squash merge).
+// A gone upstream counts as merged: a squash merge leaves the branch's commits nowhere else.
 fn info(main: &str, t: &Tree, open: &[AgentState]) -> Value {
     let path = t.path.as_str();
     let dirty = worktree::lines(&git(path, &["status", "--porcelain"])).len();
@@ -198,7 +197,7 @@ fn info(main: &str, t: &Tree, open: &[AgentState]) -> Value {
         "dirty": dirty,
         "unpushed": unpushed,
         "lost": lost,
-        "agent": agent.map(|a| json!({ "id": a.agent.id, "name": a.agent.name, "archivable": a.archivable })),
+        "agent": agent.map(|a| json!({ "id": a.agent.id, "name": a.agent.name, "status": a.status, "archivable": a.archivable })),
         "removable": dirty == 0 && agent.is_none() && !lost,
         "merged": state == "merged" || state == "gone",
     })
@@ -220,26 +219,26 @@ fn listing(agent: &Agent, fetch: bool) -> Value {
     json!({ "type": "list", "trees": trees, "warning": warning })
 }
 
-// Checked again here: only a clean worktree with no open agent and no commit outside a branch goes.
 fn remove(agent: &Agent, path: &str) -> Result<String, String> {
+    let en = en();
     let main = agent.project.trim_end_matches('/').to_string();
-    let t = worktrees(&main).into_iter().find(|t| t.path == path).ok_or_else(|| t!("Ce worktree n’existe plus.", "This worktree no longer exists."))?;
+    let t = worktrees(&main).into_iter().find(|t| t.path == path).ok_or_else(|| t!(en, "Ce worktree n’existe plus.", "This worktree no longer exists."))?;
     let i = info(&main, &t, &host::agents().unwrap_or_default());
     let name = i["name"].as_str().unwrap_or(path).to_string();
     if i["removable"] != true {
-        return Err(t!("{} reste en place : il a des changements, des commits hors branche ou un agent ouvert.", "{} stays: it has changes, commits outside a branch or an open agent.", name));
+        return Err(t!(en, "{} reste en place\u{a0}: il a des changements, des commits hors branche ou un agent ouvert.", "{} stays: it has changes, commits outside a branch or an open agent.", name));
     }
     let out = run("git", &["worktree", "remove", path], Some(&main))?;
     if out.code != 0 {
-        return Err(format!("{name} : {}", out.stderr.trim()));
+        return Err(t!(en, "{}\u{a0}: {}", "{}: {}", name, out.stderr.trim()));
     }
     host::state_set(&format!("done:{path}"), None);
-    let mut note = t!("{} supprimé.", "{} removed.", name);
+    let mut note = t!(en, "{} supprimé.", "{} deleted.", name);
     if let (Some(b), true) = (&t.branch, i["merged"] == true) {
         note.push(' ');
         note.push_str(&match run("git", &["branch", "-d", b], Some(&main)) {
-            Ok(o) if o.code == 0 => t!("Branche locale {} supprimée.", "Local branch {} deleted.", b),
-            _ => t!("Branche locale {} gardée : git ne la voit pas mergée ici.", "Local branch {} kept: git does not see it merged here.", b),
+            Ok(o) if o.code == 0 => t!(en, "Branche locale {} supprimée.", "Local branch {} deleted.", b),
+            _ => t!(en, "Branche locale {} gardée\u{a0}: git ne la voit pas mergée ici.", "Local branch {} kept: git does not see it merged here.", b),
         });
     }
     Ok(note)
@@ -247,13 +246,7 @@ fn remove(agent: &Agent, path: &str) -> Result<String, String> {
 
 fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
     Ok(match kind {
-        "ready" => {
-            if let Some(lang) = m["lang"].as_str() {
-                host::state_set("lang", Some(if lang.starts_with("fr") { "fr" } else { "en" }));
-            }
-            listing(agent, true)
-        }
-        "refresh" => listing(agent, true),
+        "ready" | "refresh" => listing(agent, true),
         "remove" => {
             let notes: Vec<String> = m["paths"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| remove(agent, p).unwrap_or_else(|e| e)).collect();
             let mut out = listing(agent, false);
@@ -265,10 +258,14 @@ fn answer(kind: &str, agent: &Agent, m: &Value) -> Result<Value, String> {
             let id = m["agent"].as_str().unwrap_or_default();
             let ours = host::agents().unwrap_or_default().into_iter().any(|a| a.agent.id == id && worktrees(&main).iter().any(|t| t.path == a.agent.dir.trim_end_matches('/')));
             if !ours {
-                return Err(t!("Cet agent ne travaille pas dans un worktree de ce projet.", "This agent does not work in a worktree of this project."));
+                return Err(t!(en(), "Cet agent ne travaille pas dans un worktree de ce projet.", "This agent does not work in a worktree of this project."));
             }
             host::archive_agent(id)?;
             listing(agent, false)
+        }
+        "show" => {
+            host::show_agent(m["agent"].as_str().unwrap_or_default())?;
+            Value::Null
         }
         _ => return Err(format!("Unknown request {kind}.")),
     })
@@ -290,6 +287,9 @@ impl Extension for Worktree {
                 let Some(agent) = agent else { return };
                 let kind = m["type"].as_str().unwrap_or_default();
                 let mut reply = answer(kind, &agent, m).unwrap_or_else(|e| json!({ "type": "error", "message": e }));
+                if reply.is_null() {
+                    return;
+                }
                 reply["to"] = m["to"].clone();
                 host::panel_post("main", &reply.to_string());
             }
@@ -298,11 +298,12 @@ impl Extension for Worktree {
     }
 
     fn run(action: String, agent: Option<Agent>) -> Result<(), String> {
-        let agent = agent.ok_or_else(|| t!("Aucun agent.", "No agent."))?;
+        let en = en();
+        let agent = agent.ok_or_else(|| t!(en, "Aucun agent.", "No agent."))?;
         match action.as_str() {
             "prepare" => {
-                let r = prepare(&agent)?;
-                host::notify(&t!("Worktree de {}", "Worktree of {}", agent.name), &summary(&r));
+                let r = prepare(&agent, en)?;
+                host::notify(&t!(en, "Worktree de {}", "Worktree of {}", agent.name), &summary(&r, en));
                 Ok(())
             }
             _ => Err(format!("Unknown action {action}.")),
@@ -313,7 +314,7 @@ impl Extension for Worktree {
         let agent = agent.ok_or("Call this tool from an agent started by Squadron.")?;
         let input: Value = serde_json::from_str(&input).unwrap_or_default();
         match name.as_str() {
-            "prepare" => prepare(&agent).map(|r| summary(&r)),
+            "prepare" => prepare(&agent, true).map(|r| summary(&r, true)),
             "lando" => {
                 let command = input["command"].as_str().map(str::trim).filter(|c| !c.is_empty()).ok_or("Give the command to run.")?;
                 lando(&agent, command)

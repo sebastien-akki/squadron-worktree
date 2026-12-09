@@ -1,4 +1,3 @@
-// Squadron makes worktrees inside the project, so Lando's container sees them under /app.
 pub fn container_path(main: &str, worktree: &str) -> Option<String> {
     let main = main.trim_end_matches('/');
     if worktree.trim_end_matches('/') == main {
@@ -48,7 +47,6 @@ pub struct Tree {
     pub branch: Option<String>,
 }
 
-// `git worktree list --porcelain`: one block per worktree, the project's own first.
 pub fn trees(porcelain: &str) -> Vec<Tree> {
     porcelain
         .split("\n\n")
@@ -66,9 +64,13 @@ pub fn trees(porcelain: &str) -> Vec<Tree> {
         .collect()
 }
 
-// A remote branch other than the branch's own that holds its last commit: where it was merged.
+// Branches started later hold the merged commits too: prefer a top-level one such as origin/develop.
 pub fn merged_into(containing: &str, branch: &str) -> Option<String> {
-    lines(containing).into_iter().filter_map(|r| r.strip_prefix("refs/remotes/").map(String::from)).find(|r| !r.ends_with("/HEAD") && r.split_once('/').map(|(_, b)| b) != Some(branch))
+    lines(containing)
+        .into_iter()
+        .filter_map(|r| r.strip_prefix("refs/remotes/").map(String::from))
+        .filter(|r| !r.ends_with("/HEAD") && r.split_once('/').map(|(_, b)| b) != Some(branch))
+        .min_by_key(|r| r.matches('/').count())
 }
 
 #[cfg(test)]
@@ -110,5 +112,6 @@ mod tests {
         let refs = "refs/remotes/origin/HEAD\nrefs/remotes/origin/claude/a\nrefs/remotes/origin/develop\n";
         assert_eq!(merged_into(refs, "claude/a").as_deref(), Some("origin/develop"));
         assert_eq!(merged_into("refs/remotes/origin/HEAD\nrefs/remotes/origin/claude/a\n", "claude/a"), None);
+        assert_eq!(merged_into("refs/remotes/origin/claude/a\nrefs/remotes/origin/claude/b\nrefs/remotes/origin/develop\n", "claude/a").as_deref(), Some("origin/develop"));
     }
 }

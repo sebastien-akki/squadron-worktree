@@ -1,3 +1,13 @@
+## 0.3.0 · 2026-12-09
+
+- Worktrees du projet devient un tableau que vous pouvez trier et filtrer, avec Tous, Mergés et Pas mergés, et les worktrees à nettoyer en tête.
+- Supprimer demande confirmation dans le panneau et dit ce qui part : le dossier, et la branche locale quand elle est mergée. Un worktree qui reste en place dit pourquoi.
+- Sélectionnez des worktrees avec leur case ou avec Sélectionner les mergés propres, puis supprimez-les ou archivez leurs agents d’un coup. Supprimer N mergés le fait pour tous les mergés.
+- Chaque agent ouvert affiche son état, et son bouton l’amène au premier plan.
+- Clavier : ↑ ↓ pour se déplacer, Espace pour sélectionner, Suppr pour supprimer, Entrée pour confirmer, Échap pour annuler, A pour archiver l’agent, R pour actualiser, / pour filtrer. Un journal garde les derniers résultats.
+- Mergée dans nomme la branche où le travail est arrivé, comme origin/develop, et non une branche plus récente qui le contient aussi.
+- Worktrees suit la langue de Squadron, notifications comprises. Nécessite Squadron 0.86.
+
 ## 0.2.0 · 2026-11-27
 
 - Renommée Worktrees.
