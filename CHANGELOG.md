@@ -1,3 +1,13 @@
+## 0.3.0 · 2026-12-09
+
+- Project worktrees is now a table you can sort and filter, with All, Merged and Not merged, and the worktrees you can clean up first.
+- Delete asks for confirmation in the panel and says what goes: the folder, and the local branch when it is merged. A worktree that stays says why.
+- Select worktrees with their checkbox or with Select merged & clean, then delete them or archive their agents in one go. Delete N merged does it for all the merged ones.
+- Each open agent shows its status, and its button brings it to the front.
+- Keyboard: ↑ ↓ to move, Space to select, Del to delete, Enter to confirm, Esc to cancel, A to archive the agent, R to refresh, / to filter. A log keeps the last results.
+- Merged into names the branch the work went into, such as origin/develop, instead of a later branch that also holds it.
+- Worktrees follows Squadron's language, its notifications included. Needs Squadron 0.86.
+
 ## 0.2.0 · 2026-11-27
 
 - Renamed Worktrees.

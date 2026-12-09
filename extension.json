@@ -1,15 +1,15 @@
 {
   "id": "worktree",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "api": 1,
-  "squadron": ">=0.59.0",
+  "squadron": ">=0.86.0",
   "name": {
     "en": "Worktrees",
     "fr": "Worktrees"
   },
   "description": {
-    "en": "Agents' worktrees, from start to cleanup. Ready as soon as the agent starts: ignored local files (.env.local, auth.json, keys) copied, vendor and node_modules as hard links. Commands run in the project's Lando app on the worktree's code. Merged worktrees listed to remove in two clicks.",
-    "fr": "Les worktrees des agents, du départ au nettoyage. Prêts dès que l’agent démarre : fichiers locaux ignorés (.env.local, auth.json, clés) copiés, vendor et node_modules en liens physiques. Les commandes tournent dans l’app Lando du projet sur le code du worktree. Les worktrees mergés sont listés pour les supprimer en deux clics."
+    "en": "Agents' worktrees, from start to cleanup. Ready as soon as the agent starts: ignored local files (.env.local, auth.json, keys) copied, vendor and node_modules as hard links. Commands run in the project's Lando app on the worktree's code. Merged worktrees listed to delete, one by one or all at once.",
+    "fr": "Les worktrees des agents, du départ au nettoyage. Prêts dès que l’agent démarre : fichiers locaux ignorés (.env.local, auth.json, clés) copiés, vendor et node_modules en liens physiques. Les commandes tournent dans l’app Lando du projet sur le code du worktree. Les worktrees mergés sont listés pour les supprimer, un par un ou tous d’un coup."
   },
   "logo": "logo.svg",
   "wasm": "target/wasm32-wasip2/release/worktree.wasm",
@@ -22,7 +22,8 @@
     "agents": [
       "read",
       "activity",
-      "archive"
+      "archive",
+      "show"
     ]
   },
   "contributes": {
