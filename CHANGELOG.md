@@ -1,3 +1,7 @@
+## 0.3.1 · 2026-12-11
+
+- Nothing changes for you: Worktrees is now built with Squadron's extension library from its usual source.
+
 ## 0.3.0 · 2026-12-09
 
 - Project worktrees is now a table you can sort and filter, with All, Merged and Not merged, and the worktrees you can clean up first.

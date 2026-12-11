@@ -1,3 +1,7 @@
+## 0.3.1 · 2026-12-11
+
+- Rien ne change pour vous : Worktrees est désormais compilée avec la bibliothèque des extensions de Squadron depuis sa source habituelle.
+
 ## 0.3.0 · 2026-12-09
 
 - Worktrees du projet devient un tableau que vous pouvez trier et filtrer, avec Tous, Mergés et Pas mergés, et les worktrees à nettoyer en tête.
